@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Adega Prime — Painel do João</title>
+<meta name="theme-color" content="#0b0f16">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../shared/style.css">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+</head>
+<body>
+
+<div id="telaLogin" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px">
+  <div style="width:min(400px,100%);background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:32px;box-shadow:0 24px 60px rgba(0,0,0,.5)">
+    <div style="text-align:center"><div style="font-size:52px">🍾</div>
+    <h1 style="font-size:26px">Adega Prime</h1><p class="muted small">Painel da loja · só pro João 😎</p></div>
+    <label>E-mail</label><input id="lgEmail" type="email" autocomplete="email">
+    <label>Senha</label><input id="lgSenha" type="password" autocomplete="current-password">
+    <div id="lgErro"></div>
+    <button class="btn" style="width:100%;margin-top:20px" onclick="entrar()">Entrar no painel →</button>
+    <p class="small muted" style="margin-top:14px;text-align:center">Esqueceu a senha? <a href="#" onclick="resetSenha();return false">Receber link por e-mail</a></p>
+  </div>
+</div>
+
+<div id="painel" class="side" style="display:none">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark">🍾</span><span>Adega Prime<small>Painel da loja</small></span></div>
+    <a class="item-nav on" data-aba="pedidos" onclick="aba('pedidos')">🧾 Pedidos <span id="badgeNovos" class="badge b-novo" style="display:none"></span></a>
+    <a class="item-nav" data-aba="produtos" onclick="aba('produtos')">🍺 Produtos e estoque</a>
+    <a class="item-nav" data-aba="config" onclick="aba('config')">⚙️ Configurações</a>
+    <a class="item-nav" onclick="sair()">🚪 Sair</a>
+  </aside>
+  <main class="main">
+    <div class="tabs" id="tabsMobile">
+      <button class="chip on" data-aba="pedidos" onclick="aba('pedidos')">🧾 Pedidos</button>
+      <button class="chip" data-aba="produtos" onclick="aba('produtos')">🍺 Produtos</button>
+      <button class="chip" data-aba="config" onclick="aba('config')">⚙️ Config</button>
+      <button class="chip" onclick="sair()">🚪 Sair</button>
+    </div>
+    <div id="aviso"></div>
+
+    <section id="aba-pedidos">
+      <h1 style="font-size:28px">🧾 Pedidos</h1>
+      <div class="stats">
+        <div class="stat"><div class="small muted">Pedidos hoje</div><div class="v" id="stPedidos">–</div></div>
+        <div class="stat"><div class="small muted">Vendido hoje</div><div class="v" id="stTotal">–</div></div>
+        <div class="stat"><div class="small muted">Aguardando</div><div class="v" id="stNovos">–</div></div>
+      </div>
+      <div class="chips" id="filtroStatus"></div>
+      <div id="listaPedidos"><p class="muted">Carregando pedidos…</p></div>
+    </section>
+
+    <section id="aba-produtos" class="hidden">
+      <h1 style="font-size:28px">🍺 Produtos e estoque</h1>
+      <p class="muted small">Preço <strong>0</strong> = aparece "preço a consultar" pro cliente. Estoque <strong>0</strong> = esgotado.</p>
+      <div style="display:flex;gap:10px;margin:16px 0;flex-wrap:wrap">
+        <button class="btn small" onclick="novoProduto()">➕ Novo produto</button>
+        <button class="btn ghost small" onclick="semear()">🌱 Importar catálogo inicial</button>
+      </div>
+      <div class="search"><input id="buscaProd" type="search" placeholder="Buscar produto pra precificar rápido…" oninput="renderProdutos()"></div>
+      <p class="small" id="resumoPrecos"></p>
+      <div id="formProduto"></div>
+      <div style="overflow-x:auto"><table id="tabProdutos">
+        <thead><tr><th>Produto</th><th>Categoria</th><th>Preço (R$)</th><th>Estoque</th><th>Ativo</th><th></th></tr></thead>
+        <tbody></tbody></table></div>
+    </section>
+
+    <section id="aba-config" class="hidden">
+      <h1 style="font-size:28px">⚙️ Configurações da loja</h1>
+      <div style="max-width:440px">
+        <label>Taxa de entrega (R$) — 0 = grátis/a combinar</label><input id="cfgTaxa" type="number" step="0.01" min="0">
+        <label>Pedido mínimo (R$) — 0 = sem mínimo</label><input id="cfgMinimo" type="number" step="0.01" min="0">
+        <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input id="cfgAberta" type="checkbox" checked style="width:auto"> Loja aberta para pedidos</label>
+        <button class="btn" style="margin-top:18px" onclick="salvarConfig()">Salvar configurações</button>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="../shared/config.js"></script>
+<script src="../shared/seed.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+let db,auth,pedidos=[],produtos=[],filtro="todos",editando=null;
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2400)}
+function aviso(h,err){$("#aviso").innerHTML=h?`<div class="banner ${err?"err":""}">${h}</div>`:""}
+window.aba=a=>{["pedidos","produtos","config"].forEach(x=>$("#aba-"+x).classList.toggle("hidden",x!==a));
+  document.querySelectorAll("[data-aba]").forEach(el=>el.classList.toggle("on",el.dataset.aba===a))};
+
+/* auth */
+window.entrar=async()=>{try{await auth.signInWithEmailAndPassword($("#lgEmail").value.trim(),$("#lgSenha").value)}
+  catch(e){$("#lgErro").innerHTML=`<div class="banner err">${e.code==="auth/operation-not-allowed"?"Login por e-mail ainda não ativado no Firebase (ver README de configuração).":"E-mail ou senha incorretos."}</div>`}};
+window.resetSenha=async()=>{const em=$("#lgEmail").value.trim();if(!em)return toast("Digite seu e-mail primeiro");
+  try{await auth.sendPasswordResetEmail(em);toast("Link enviado pro seu e-mail 📧")}catch(e){toast("Não consegui enviar 😕")}};
+window.sair=async()=>{await auth.signOut();location.reload()};
+
+/* pedidos */
+const FLUXO={novo:["preparando","▶️ Começar a preparar"],preparando:["saiu","🛵 Saiu pra entrega"],saiu:["entregue","✅ Entregue"]};
+function renderPedidos(){const hoje=new Date().toDateString();
+  const deHoje=pedidos.filter(p=>p.criadoEm?.toDate&&p.criadoEm.toDate().toDateString()===hoje&&p.status!=="cancelado");
+  $("#stPedidos").textContent=deHoje.length;
+  $("#stTotal").textContent=fmtBRL(deHoje.reduce((a,p)=>a+(p.total||0),0));
+  const novos=pedidos.filter(p=>p.status==="novo").length;
+  $("#stNovos").textContent=novos;
+  const b=$("#badgeNovos");b.style.display=novos?"inline-block":"none";b.textContent=novos;
+  const stats=["todos","novo","preparando","saiu","entregue","cancelado"];
+  $("#filtroStatus").innerHTML=stats.map(s=>`<button class="chip ${filtro===s?"on":""}" onclick="filtro='${s}';renderPedidos()">${s==="todos"?"Todos":s}</button>`).join("");
+  const lista=pedidos.filter(p=>filtro==="todos"||p.status===filtro);
+  $("#listaPedidos").innerHTML=lista.length?lista.map(p=>`<div class="pedido-card ${p.status==="novo"?"novo":""}">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <strong style="font-size:18px">Pedido #${esc(p.numero)}</strong><span class="badge b-${esc(p.status)}">${esc(p.status)}</span>
+      <span class="small muted">${p.criadoEm?.toDate?p.criadoEm.toDate().toLocaleString("pt-BR"):"agora"}</span>
+      <strong style="margin-left:auto;color:var(--gold2);font-size:18px">${fmtBRL(p.total)}</strong></div>
+    <div style="margin-top:8px"><strong>${esc(p.clienteNome)}</strong> · 📞 <a href="tel:+55${soDigitos(p.telefone)}">${esc(p.telefone)}</a>
+      · <a target="_blank" rel="noopener" href="https://wa.me/55${soDigitos(p.telefone)}?text=${encodeURIComponent("Oi! Aqui é da Adega Prime, sobre seu pedido #"+p.numero+" 🍾")}">💬 WhatsApp</a>
+      · ${p.tipoEntrega==="entrega"?"🛵 "+esc(p.endereco):"🏪 Retirada na loja"} · 💰 ${esc(p.pagamento)}</div>
+    <div class="small" style="margin-top:6px">${p.itens.map(i=>`${i.qtd}× ${esc(i.nome)} — ${fmtBRL(i.preco*i.qtd)}`).join("<br>")}</div>
+    ${p.observacao?`<div class="small" style="margin-top:6px">📝 ${esc(p.observacao)}</div>`:""}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      ${FLUXO[p.status]?`<button class="btn small" onclick="mudarStatus('${p.id}','${FLUXO[p.status][0]}')">${FLUXO[p.status][1]}</button>`:""}
+      ${p.status!=="entregue"&&p.status!=="cancelado"?`<button class="btn danger small" data-cancelar="${p.id}" data-numero="${esc(p.numero)}">Cancelar</button>`:""}
+    </div></div>`).join("")
+  :`<p class="muted">Nenhum pedido ${filtro==="todos"?"ainda. Quando um cliente pedir, aparece aqui na hora 🔔":"com esse status"}.</p>`}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-cancelar]");
+  if(b&&confirm("Cancelar pedido #"+b.dataset.numero+"?"))mudarStatus(b.dataset.cancelar,"cancelado")});
+// Baixa de estoque: ao começar a preparar, desconta 1x (flag estoqueBaixado); cancelar depois devolve.
+window.mudarStatus=async(id,st)=>{
+  if(DEMO){const p=pedidos.find(x=>x.id===id);if(p)p.status=st;renderPedidos();return toast("🧪 Demo: status "+st)}
+  try{const ref=db.collection("pedidos").doc(id);
+    await db.runTransaction(async tx=>{const snap=await tx.get(ref);if(!snap.exists)throw new Error("sumiu");
+      const ped=snap.data();const upd={status:st};
+      const baixar=st==="preparando"&&!ped.estoqueBaixado, devolver=st==="cancelado"&&ped.estoqueBaixado;
+      if(baixar||devolver){for(const i of ped.itens){if(!i.produtoId)continue;
+          const pr=db.collection("produtos").doc(i.produtoId),ps=await tx.get(pr);
+          if(ps.exists)tx.update(pr,{estoque:Math.max(0,(ps.data().estoque||0)+(baixar?-i.qtd:i.qtd))})}
+        upd.estoqueBaixado=baixar}
+      tx.update(ref,upd)});
+    toast("Status atualizado ✅"+(st==="preparando"?" · estoque baixado 📦":""))}
+  catch(e){aviso("Sem permissão pra alterar pedidos. Confira se seu usuário está como admin (ver README).",true)}};
+
+/* produtos */
+function renderProdutos(){const q=($("#buscaProd")?.value||"").toLowerCase();
+  const semPreco=produtos.filter(p=>!(p.preco>0)).length;
+  const r=$("#resumoPrecos");if(r)r.innerHTML=produtos.length?`📦 ${produtos.length} produtos · <strong style="color:${semPreco?"var(--gold2)":"var(--green)"}">${semPreco} sem preço</strong>${semPreco?" — cliente não consegue pedir esses":" — tudo precificado ✅"}`:"";
+  $("#tabProdutos tbody").innerHTML=produtos.filter(p=>p.nome.toLowerCase().includes(q)).map(p=>`<tr>
+  <td><strong>${EMOJI_CATEGORIA[p.categoria]||"🍾"} ${esc(p.nome)}</strong>${p.descricao?`<div class="small muted">${esc(p.descricao)}</div>`:""}</td>
+  <td>${esc(p.categoria)}</td>
+  <td><input type="number" step="0.01" min="0" value="${p.preco||0}" style="width:110px" onchange="salvarCampo('${p.id}','preco',parseFloat(this.value)||0)"></td>
+  <td><div class="qty"><button onclick="ajustarEstoque('${p.id}',-1)">−</button>
+      <input type="number" min="0" value="${p.estoque||0}" style="width:70px;text-align:center" onchange="salvarCampo('${p.id}','estoque',parseInt(this.value)||0)">
+      <button onclick="ajustarEstoque('${p.id}',1)">+</button></div></td>
+  <td><input type="checkbox" ${p.ativo?"checked":""} style="width:auto" onchange="salvarCampo('${p.id}','ativo',this.checked)"></td>
+  <td style="white-space:nowrap"><button class="btn ghost small" onclick="editarProduto('${p.id}')">✏️</button>
+      <button class="btn danger small" data-excluir="${p.id}">🗑️</button></td></tr>`).join("")
+  ||`<tr><td colspan="6" class="muted">Nenhum produto. Clique em "Importar catálogo inicial" 🌱</td></tr>`}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-excluir]");
+  if(b){const p=produtos.find(x=>x.id===b.dataset.excluir);excluirProduto(b.dataset.excluir,p?p.nome:"")}});
+window.salvarCampo=async(id,campo,valor)=>{
+  if(DEMO){const p=produtos.find(x=>x.id===id);if(p)p[campo]=valor;renderProdutos();return toast("🧪 Demo: salvo local")}
+  try{await db.collection("produtos").doc(id).update({[campo]:valor,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()});toast("Salvo ✅")}
+  catch(e){aviso("Sem permissão pra salvar. Confira se seu usuário está como admin (ver README).",true)}};
+window.ajustarEstoque=(id,d)=>{const p=produtos.find(x=>x.id===id);salvarCampo(id,"estoque",Math.max(0,(p.estoque||0)+d))};
+function formProduto(p={}){editando=p.id||null;$("#formProduto").innerHTML=`
+  <div style="background:var(--surface);border:1px solid rgba(245,179,1,.45);border-radius:16px;padding:18px;margin-bottom:18px">
+  <h3>${editando?"✏️ Editar produto":"➕ Novo produto"}</h3>
+  <label>Nome</label><input id="fpNome" value="${esc(p.nome||"")}" placeholder="Ex.: Heineken Long Neck 330ml">
+  <label>Categoria</label><select id="fpCat">${["Cervejas","Destilados","Vinhos","Energéticos","Refrigerantes","Outros"].map(c=>`<option ${p.categoria===c?"selected":""}>${c}</option>`).join("")}</select>
+  <label>Preço (R$) — 0 = a consultar</label><input id="fpPreco" type="number" step="0.01" min="0" value="${p.preco||0}">
+  <label>Estoque</label><input id="fpEstoque" type="number" min="0" value="${p.estoque||0}">
+  <label>Foto por URL (opcional)</label><input id="fpFoto" value="${esc(p.fotoUrl||"")}" placeholder="https://…">
+  <label>Descrição (opcional)</label><input id="fpDesc" value="${esc(p.descricao||"")}">
+  <div style="display:flex;gap:8px;margin-top:16px"><button class="btn small" onclick="salvarProduto()">Salvar</button>
+  <button class="btn ghost small" onclick="document.getElementById('formProduto').innerHTML=''">Cancelar</button></div></div>`;
+  $("#fpNome").focus()}
+window.novoProduto=()=>formProduto();
+window.editarProduto=id=>formProduto(produtos.find(p=>p.id===id));
+window.salvarProduto=async()=>{const dados={nome:$("#fpNome").value.trim(),categoria:$("#fpCat").value,
+  preco:parseFloat($("#fpPreco").value)||0,estoque:parseInt($("#fpEstoque").value)||0,
+  fotoUrl:$("#fpFoto").value.trim(),descricao:$("#fpDesc").value.trim(),
+  ativo:editando?(produtos.find(p=>p.id===editando)?.ativo!==false):true,
+  atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()};
+  if(!dados.nome)return toast("Dá um nome pro produto 😉");
+  if(DEMO){if(editando)Object.assign(produtos.find(p=>p.id===editando),dados);
+    else produtos.push({id:"demo"+Date.now(),...dados});
+    $("#formProduto").innerHTML="";renderProdutos();return toast("🧪 Demo: produto salvo local")}
+  try{if(editando)await db.collection("produtos").doc(editando).update(dados);
+    else await db.collection("produtos").add(dados);
+    $("#formProduto").innerHTML="";toast("Produto salvo ✅")}
+  catch(e){aviso("Sem permissão pra salvar produtos (ver README de configuração).",true)}};
+window.excluirProduto=async(id,nome)=>{if(!confirm(`Excluir "${nome}" de vez?`))return;
+  if(DEMO){produtos=produtos.filter(p=>p.id!==id);renderProdutos();return toast("🧪 Demo: excluído local")}
+  try{await db.collection("produtos").doc(id).delete();toast("Excluído 🗑️")}catch(e){aviso("Sem permissão pra excluir.",true)}};
+window.semear=async()=>{const existentes=new Set(produtos.map(p=>p.nome.toLowerCase()));
+  const faltam=CATALOGO_SEED.filter(p=>!existentes.has(p.nome.toLowerCase()));
+  if(!faltam.length)return toast("Catálogo inicial já está todo aí ✅");
+  if(DEMO){faltam.forEach((p,i)=>produtos.push({id:"seed"+Date.now()+i,...p}));renderProdutos();return toast("🧪 Demo: importado local")}
+  try{const batch=db.batch();faltam.forEach(p=>batch.set(db.collection("produtos").doc(),
+    {...p,atualizadoEm:firebase.firestore.FieldValue.serverTimestamp()}));await batch.commit();
+    toast(`Importei ${faltam.length} produtos! Agora coloca os preços 💰`)}
+  catch(e){aviso("Sem permissão pra importar (ver README de configuração).",true)}};
+
+/* config */
+window.salvarConfig=async()=>{if(DEMO)return toast("🧪 Demo: config salva local");
+  try{await db.collection("config").doc("loja").set({
+  taxaEntrega:parseFloat($("#cfgTaxa").value)||0,pedidoMinimo:parseFloat($("#cfgMinimo").value)||0,
+  aberta:$("#cfgAberta").checked},{merge:true});toast("Configurações salvas ✅")}
+  catch(e){aviso("Sem permissão pra salvar configurações.",true)}};
+
+function beep(){try{const ctx=new (window.AudioContext||window.webkitAudioContext)();
+  [880,1174,880].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();
+    o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
+    g.gain.setValueAtTime(.18,ctx.currentTime+i*.22);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+i*.22+.2);
+    o.start(ctx.currentTime+i*.22);o.stop(ctx.currentTime+i*.22+.21)})}catch(e){}}
+/* demo */
+function demo(){ $("#telaLogin").style.display="none";$("#painel").style.display="flex";
+  aviso("🧪 <strong>Modo demonstração</strong> — dados fictícios, nada é salvo.");
+  const agora={toDate:()=>new Date()};
+  pedidos=[{id:"d1",numero:"104382",clienteNome:"Maria Silva",telefone:"(38) 9 9999-1111",tipoEntrega:"entrega",endereco:"Rua das Flores, 123 - Centro",pagamento:"Pix",observacao:"Cerveja bem gelada!",status:"novo",total:42.5,criadoEm:agora,itens:[{nome:"Heineken Long Neck 330ml",preco:8.5,qtd:5}]},
+           {id:"d2",numero:"104377",clienteNome:"Carlos Souza",telefone:"(38) 9 8888-2222",tipoEntrega:"retirada",endereco:"Retirada na loja",pagamento:"Cartão",observacao:"",status:"preparando",total:119.9,criadoEm:agora,itens:[{nome:"Johnnie Walker Red Label",preco:119.9,qtd:1}]}];
+  produtos=CATALOGO_SEED.map((p,i)=>({id:"demo"+i,...p,preco:[8.5,7.5,5,5,4.5,119.9,79.9,189.9,149.9,39.9,34.9,12.9,7.9][i],estoque:24}));
+  renderPedidos();renderProdutos()}
+
+function init(){if(DEMO)return demo();
+  firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();auth=firebase.auth();
+  auth.onAuthStateChanged(u=>{if(!u)return;
+    $("#telaLogin").style.display="none";$("#painel").style.display="flex";
+    let primeira=true;
+    db.collection("pedidos").orderBy("criadoEm","desc").limit(100).onSnapshot(s=>{
+      const antes=new Set(pedidos.map(p=>p.id));
+      pedidos=s.docs.map(d=>({id:d.id,...d.data()}));renderPedidos();
+      const novos=pedidos.filter(p=>p.status==="novo");
+      document.title=novos.length?`(${novos.length}) 🔔 Pedido novo! Adega Prime`:"Adega Prime — Painel do João";
+      if(!primeira&&pedidos.some(p=>p.status==="novo"&&!antes.has(p.id))){beep();toast("🔔 Pedido novo chegou!")}
+      primeira=false},
+      e=>aviso("⚠️ Sem acesso aos pedidos. Seu usuário precisa estar na coleção <strong>admins</strong> do Firestore (passo a passo no README).",true));
+    db.collection("produtos").orderBy("categoria").onSnapshot(s=>{
+      produtos=s.docs.map(d=>({id:d.id,...d.data()}));renderProdutos()},
+      e=>aviso("⚠️ Sem acesso aos produtos (ver README de configuração).",true));
+    db.collection("config").doc("loja").get().then(d=>{if(d.exists){const c=d.data();
+      $("#cfgTaxa").value=c.taxaEntrega||0;$("#cfgMinimo").value=c.pedidoMinimo||0;$("#cfgAberta").checked=c.aberta!==false}}).catch(()=>{});
+  })}
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Adega Prime — Peça sua bebida gelada</title>
+<meta name="description" content="Adega Prime, distribuidora de bebidas na Cidade Industrial, Montes Claros-MG. Peça online: cervejas, destilados, vinhos, energéticos e refrigerantes.">
+<meta name="theme-color" content="#0b0f16">
+<link rel="stylesheet" href="shared/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="#"><span class="mark">🍾</span><span>Adega Prime<small>Distribuidora de bebidas</small></span></a>
+  <span style="margin-left:auto;display:flex;gap:8px;align-items:center">
+    <button class="btn ghost small" id="btnMeusPedidos" style="display:none">🧾 Meus pedidos</button>
+    <button class="btn ghost small" id="btnLogin">👤 Entrar</button>
+  </span>
+</nav></header>
+
+<div class="hero">
+  <span class="eyebrow">Montes Claros · Cidade Industrial</span>
+  <h1>Sua bebida gelada,<br><span>no preço certo.</span></h1>
+  <p>Escolha, monte o carrinho e faça o pedido em menos de um minuto. Entrega ou retirada na loja.</p>
+  <div><span class="open-badge" id="openBadge"><span class="dot"></span><span id="openText">Verificando horário…</span></span></div>
+</div>
+
+<div class="wrap">
+  <div id="aviso"></div>
+  <div class="search"><input id="busca" type="search" placeholder="Buscar bebida… (ex.: Heineken, vodka, vinho)"></div>
+  <div class="chips" id="chips"></div>
+  <div class="grid" id="grid"><p class="muted">Carregando catálogo…</p></div>
+</div>
+
+<footer>
+  <p><strong style="color:var(--text)">Adega Prime</strong> · R. Quarenta e Cinco, 443 - Cidade Industrial, Montes Claros - MG</p>
+  <p>📞 <a href="tel:+5538998367059">(38) 99836-7059</a> · Seg fechado · Ter–Qui 13h–20h · Sex 13h–22h · Sáb–Dom 9h–22h</p>
+  <p class="small">Proibida a venda de bebidas alcoólicas para menores de 18 anos. Beba com moderação.</p>
+</footer>
+
+<div class="cartbar" id="cartbar" style="display:none"><div class="in">
+  <div><div class="small muted" id="cartQtd"></div><div class="total" id="cartTotal"></div></div>
+  <button class="btn" id="btnAbrirCarrinho" style="margin-left:auto">Ver carrinho →</button>
+</div></div>
+
+<div class="drawer" id="drawer"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="shared/config.js"></script>
+<script src="shared/seed.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+let db=null,auth=null,user=null,produtos=[],categoria="Todas",carrinho=JSON.parse(localStorage.getItem("ap_carrinho")||"{}"),config={taxaEntrega:0,pedidoMinimo:0,aberta:true};
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2400)}
+function aviso(html,err){$("#aviso").innerHTML=html?`<div class="banner ${err?"err":""}">${html}</div>`:""}
+function horario(){const d=new Date(),dia=d.getDay(),h=d.getHours()+d.getMinutes()/60;let aberto=false,txt="";
+  if(dia===1)txt="Fechado hoje (segunda) · abrimos terça às 13h";
+  else if(dia>=2&&dia<=4){aberto=h>=13&&h<20;txt=aberto?"Aberto agora · até às 20h":"Fechado · hoje das 13h às 20h"}
+  else if(dia===5){aberto=h>=13&&h<22;txt=aberto?"Aberto agora · até às 22h":"Fechado · hoje das 13h às 22h"}
+  else{aberto=h>=9&&h<22;txt=aberto?"Aberto agora · até às 22h":"Fechado · hoje das 9h às 22h"}
+  $("#openBadge").classList.toggle("closed",!aberto);$("#openText").textContent=txt;return aberto}
+horario();
+
+function renderChips(){const cats=["Todas",...new Set(produtos.map(p=>p.categoria))];
+  $("#chips").innerHTML=cats.map(c=>`<button class="chip ${c===categoria?"on":""}" data-cat="${esc(c)}">${c==="Todas"?"✨ Todas":(EMOJI_CATEGORIA[c]||"🍾")+" "+esc(c)}</button>`).join("");
+  document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>setCat(b.dataset.cat))}
+window.setCat=c=>{categoria=c;renderChips();renderGrid()};
+$("#busca").addEventListener("input",renderGrid);
+
+function renderGrid(){const q=$("#busca").value.toLowerCase();
+  const lista=produtos.filter(p=>p.ativo!==false&&(categoria==="Todas"||p.categoria===categoria)&&p.nome.toLowerCase().includes(q));
+  $("#grid").innerHTML=lista.length?lista.map((p,i)=>{const semPreco=!p.preco||p.preco<=0,semEstoque=(p.estoque||0)<=0,qtd=carrinho[p.id]||0;
+    return `<div class="card" style="animation-delay:${i*40}ms">
+    <div class="foto">${fotoSegura(p.fotoUrl)?`<img src="${esc(fotoSegura(p.fotoUrl))}" alt="${esc(p.nome)}" loading="lazy">`:(EMOJI_CATEGORIA[p.categoria]||"🍾")}</div>
+    <div class="info"><span class="cat">${esc(p.categoria)}</span><span class="nome">${esc(p.nome)}</span>
+    ${p.descricao?`<span class="small muted">${esc(p.descricao)}</span>`:""}
+    <span class="preco">${semPreco?"Preço a consultar":fmtBRL(p.preco)}</span>
+    <span class="estoque">${semPreco?"Chama no telefone 😉":semEstoque?"Esgotado no momento":p.estoque<=5?`⚠️ Só restam ${p.estoque}`:"Em estoque ✅"}</span>
+    ${semPreco||semEstoque?`<button class="btn ghost small" disabled>${semPreco?"Consultar":"Esgotado"}</button>`
+      :qtd===0?`<button class="btn small" onclick="add('${p.id}')">Adicionar +</button>`
+      :`<div class="qty"><button onclick="add('${p.id}',-1)">−</button><strong>${qtd}</strong><button onclick="add('${p.id}')">+</button></div>`}
+    </div></div>`}).join("")
+  :`<p class="muted">Nenhum produto encontrado. 😕</p>`;
+  renderCartbar()}
+window.add=(id,d=1)=>{const p=produtos.find(x=>x.id===id);let q=(carrinho[id]||0)+d;
+  if(p&&q>p.estoque){toast(`Só temos ${p.estoque} un. de ${p.nome}`);q=p.estoque}
+  if(q<=0)delete carrinho[id];else carrinho[id]=q;
+  localStorage.setItem("ap_carrinho",JSON.stringify(carrinho));renderGrid();if($("#drawer").classList.contains("open")&&sheetMode==="cart")renderSheet()};
+function itensCarrinho(){return Object.entries(carrinho).map(([id,qtd])=>{const p=produtos.find(x=>x.id===id);if(!p||!(p.preco>0)||!(p.estoque>0))return null;const q=Math.min(qtd,p.estoque);return{id,nome:p.nome,preco:p.preco,qtd:q,subtotal:p.preco*q}}).filter(Boolean)}
+function renderCartbar(){const it=itensCarrinho(),q=it.reduce((a,i)=>a+i.qtd,0),t=it.reduce((a,i)=>a+i.subtotal,0);
+  $("#cartbar").style.display=q?"block":"none";
+  $("#cartQtd").textContent=`${q} ${q===1?"item":"itens"}`;$("#cartTotal").textContent=fmtBRL(t)}
+
+/* ---------- gaveta: carrinho / checkout / login / pedidos ---------- */
+let sheetMode="cart";
+function abrirSheet(mode){sheetMode=mode;$("#drawer").classList.add("open");renderSheet()}
+function fecharSheet(){$("#drawer").classList.remove("open")}
+$("#drawer").addEventListener("click",e=>{if(e.target.id==="drawer")fecharSheet()});
+$("#btnAbrirCarrinho").onclick=()=>abrirSheet("cart");
+$("#btnLogin").onclick=()=>user?abrirSheet("conta"):abrirSheet("login");
+$("#btnMeusPedidos").onclick=()=>abrirSheet("pedidos");
+
+function renderSheet(){const s=$("#sheet");
+  if(sheetMode==="cart"||sheetMode==="checkout"){const it=itensCarrinho(),sub=it.reduce((a,i)=>a+i.subtotal,0);
+    s.innerHTML=`<h2>🛒 Seu pedido</h2>`+(it.length?it.map(i=>`<div class="item"><div class="grow"><strong>${esc(i.nome)}</strong><div class="small muted">${fmtBRL(i.preco)} un.</div></div>
+      <div class="qty"><button onclick="add('${i.id}',-1)">−</button><strong>${i.qtd}</strong><button onclick="add('${i.id}')">+</button></div>
+      <strong>${fmtBRL(i.subtotal)}</strong></div>`).join("")
+      +`<div class="item"><span class="grow muted">Subtotal</span><strong>${fmtBRL(sub)}</strong></div>
+        <div class="item"><span class="grow muted">Entrega</span><strong id="taxaTxt">${config.taxaEntrega>0?fmtBRL(config.taxaEntrega):"Grátis / a combinar"}</strong></div>
+        <div class="item"><span class="grow"><strong>Total</strong></span><strong id="totalTxt" style="color:var(--gold2);font-size:20px">${fmtBRL(sub+(config.taxaEntrega||0))}</strong></div>`
+      +(sheetMode==="cart"?`<button class="btn" style="width:100%;margin-top:18px" onclick="abrirSheet('checkout')">Finalizar pedido →</button>
+        <button class="btn ghost" style="width:100%;margin-top:10px" onclick="fecharSheet()">Continuar comprando</button>`:checkoutForm())
+      :`<p class="muted">Carrinho vazio. Bora escolher uma gelada? 🍺</p><button class="btn ghost" style="margin-top:14px" onclick="fecharSheet()">Voltar</button>`)}
+  else if(sheetMode==="login"){s.innerHTML=`<h2>👤 Entrar</h2>
+    <p class="muted small">Com conta, seus dados ficam salvos e você acompanha o pedido. Sem conta também dá pra pedir normalmente.</p>
+    <label>E-mail</label><input id="liEmail" type="email" autocomplete="email">
+    <label>Senha</label><input id="liSenha" type="password" autocomplete="current-password">
+    <div id="liErro"></div>
+    <button class="btn" style="width:100%;margin-top:18px" onclick="entrar()">Entrar</button>
+    <button class="btn ghost" style="width:100%;margin-top:10px" onclick="entrarGoogle()">Continuar com Google</button>
+    <p class="small muted" style="margin-top:16px">Ainda não tem conta? <a href="#" onclick="abrirSheet('cadastro');return false">Criar conta grátis</a></p>`}
+  else if(sheetMode==="cadastro"){s.innerHTML=`<h2>✨ Criar conta</h2>
+    <label>Seu nome</label><input id="caNome" autocomplete="name">
+    <label>Telefone / WhatsApp</label><input id="caTel" inputmode="tel" placeholder="(38) 9 9999-9999">
+    <label>Endereço de entrega</label><input id="caEnd" placeholder="Rua, número, bairro">
+    <label>E-mail</label><input id="caEmail" type="email" autocomplete="email">
+    <label>Senha (mín. 6 caracteres)</label><input id="caSenha" type="password" autocomplete="new-password">
+    <div id="liErro"></div>
+    <button class="btn" style="width:100%;margin-top:18px" onclick="cadastrar()">Criar conta</button>
+    <p class="small muted" style="margin-top:16px">Já tem conta? <a href="#" onclick="abrirSheet('login');return false">Entrar</a></p>`}
+  else if(sheetMode==="conta"){s.innerHTML=`<h2>👤 Minha conta</h2>
+    <p><strong>${esc(user.displayName||"Cliente")}</strong><br><span class="muted small">${esc(user.email||"")}</span></p>
+    <button class="btn" style="width:100%;margin-top:18px" onclick="abrirSheet('pedidos')">🧾 Meus pedidos</button>
+    <button class="btn ghost" style="width:100%;margin-top:10px" onclick="sair()">Sair da conta</button>`}
+  else if(sheetMode==="pedidos"){s.innerHTML=`<h2>🧾 Meus pedidos</h2><div id="listaPedidos"><p class="muted">Carregando…</p></div>`;carregarMeusPedidos()}
+}
+function checkoutForm(){const p=perfil||{};return `
+  <h2 style="margin-top:22px">📋 Seus dados</h2>
+  ${user?`<p class="small muted">Pedido na conta de <strong style="color:var(--text)">${esc(user.displayName||user.email)}</strong></p>`:`<p class="small muted">Pedido como visitante. <a href="#" onclick="abrirSheet('login');return false">Entrar</a> pra salvar seus dados.</p>`}
+  <label>Nome *</label><input id="ckNome" value="${esc(p.nome||user?.displayName||"")}" autocomplete="name">
+  <label>Telefone / WhatsApp *</label><input id="ckTel" value="${esc(p.telefone||"")}" inputmode="tel" placeholder="(38) 9 9999-9999">
+  <label>Como quer receber?</label>
+  <div class="radio-row">
+    <label><input type="radio" name="entrega" value="entrega" checked onchange="atualizarTotal()">🛵 Entrega</label>
+    <label><input type="radio" name="entrega" value="retirada" onchange="atualizarTotal()">🏪 Retirar na loja</label>
+  </div>
+  <div id="ckEndWrap"><label>Endereço de entrega *</label><input id="ckEnd" value="${esc(p.endereco||"")}" placeholder="Rua, número, bairro, referência"></div>
+  <label>Pagamento na entrega/retirada</label>
+  <div class="radio-row">
+    <label><input type="radio" name="pag" value="Pix" checked>💠 Pix</label>
+    <label><input type="radio" name="pag" value="Cartão">💳 Cartão</label>
+    <label><input type="radio" name="pag" value="Dinheiro">💵 Dinheiro</label>
+  </div>
+  <label>Observação (opcional)</label><textarea id="ckObs" rows="2" placeholder="Ex.: cerveja bem gelada, troco pra R$ 100…"></textarea>
+  <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input id="ckMaior" type="checkbox" style="width:auto"> Confirmo que sou maior de 18 anos 🔞</label>
+  <div id="ckErro"></div>
+  <button class="btn" id="btnEnviar" style="width:100%;margin-top:18px" onclick="enviarPedido()">Confirmar pedido ✅</button>`}
+
+window.atualizarTotal=()=>{const tipo=document.querySelector("input[name=entrega]:checked")?.value||"entrega";
+  document.getElementById("ckEndWrap").style.display=tipo==="entrega"?"block":"none";
+  const sub=itensCarrinho().reduce((a,i)=>a+i.subtotal,0),taxa=tipo==="entrega"?(config.taxaEntrega||0):0;
+  const t=$("#totalTxt"),x=$("#taxaTxt");if(t)t.textContent=fmtBRL(sub+taxa);
+  if(x)x.textContent=tipo==="retirada"?"Retirada na loja":(taxa>0?fmtBRL(taxa):"Grátis / a combinar")};
+/* ---------- auth / perfil ---------- */
+let perfil=null;
+function erroAuth(e){const m={"auth/invalid-credential":"E-mail ou senha incorretos.","auth/user-not-found":"Conta não encontrada. Crie uma grátis!","auth/email-already-in-use":"Esse e-mail já tem conta. Tente entrar.","auth/weak-password":"Senha muito curta (mín. 6 caracteres).","auth/popup-closed-by-user":"Login cancelado.","auth/operation-not-allowed":"Login ainda não ativado pela loja. Peça como visitante por enquanto 😉"};
+  $("#liErro").innerHTML=`<div class="banner err">${m[e.code]||"Algo deu errado. Tente de novo."}</div>`}
+window.entrar=async()=>{if(DEMO)return toast("🧪 Demo: login desligado, pede como visitante 😉");try{await auth.signInWithEmailAndPassword($("#liEmail").value.trim(),$("#liSenha").value);fecharSheet();toast("Bem-vindo de volta! 🍻")}catch(e){erroAuth(e)}};
+window.entrarGoogle=async()=>{if(DEMO)return toast("🧪 Demo: login desligado 😉");try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());fecharSheet();toast("Bem-vindo! 🍻")}catch(e){erroAuth(e)}};
+window.cadastrar=async()=>{if(DEMO)return toast("🧪 Demo: cadastro desligado 😉");try{const nome=$("#caNome").value.trim();
+  const cred=await auth.createUserWithEmailAndPassword($("#caEmail").value.trim(),$("#caSenha").value);
+  await cred.user.updateProfile({displayName:nome});
+  await db.collection("clientes").doc(cred.user.uid).set({nome,telefone:$("#caTel").value.trim(),endereco:$("#caEnd").value.trim(),email:cred.user.email});
+  fecharSheet();toast("Conta criada! 🎉")}catch(e){erroAuth(e)}};
+window.sair=async()=>{await auth.signOut();fecharSheet();toast("Você saiu. Até logo! 👋")};
+async function carregarMeusPedidos(){try{
+  const snap=await db.collection("pedidos").where("clienteUid","==",user.uid).limit(50).get();
+  snap.docs.sort((a,b)=>(b.data().criadoEm?.seconds||0)-(a.data().criadoEm?.seconds||0));
+  $("#listaPedidos").innerHTML=snap.empty?`<p class="muted">Nenhum pedido ainda.</p>`:snap.docs.map(d=>{const p=d.data();
+    return `<div class="pedido-card"><strong>Pedido #${esc(p.numero)}</strong> <span class="badge b-${esc(p.status)}">${esc(p.status)}</span>
+    <div class="small muted">${p.criadoEm?.toDate?p.criadoEm.toDate().toLocaleString("pt-BR"):""}</div>
+    <div class="small">${p.itens.map(i=>`${i.qtd}× ${esc(i.nome)}`).join("<br>")}</div>
+    <div style="margin-top:6px"><strong>${fmtBRL(p.total)}</strong> · ${esc(p.pagamento)} · ${p.tipoEntrega==="entrega"?"🛵 Entrega":"🏪 Retirada"}</div></div>`}).join("");
+ }catch(e){$("#listaPedidos").innerHTML=`<div class="banner err">Não consegui carregar seus pedidos agora.</div>`}}
+
+/* ---------- enviar pedido ---------- */
+window.enviarPedido=async()=>{const nome=$("#ckNome").value.trim(),tel=$("#ckTel").value.trim(),
+  tipo=document.querySelector("input[name=entrega]:checked").value,
+  end=tipo==="entrega"?$("#ckEnd").value.trim():"Retirada na loja",
+  pag=document.querySelector("input[name=pag]:checked").value,obs=$("#ckObs").value.trim();
+  const erro=m=>$("#ckErro").innerHTML=`<div class="banner err">${m}</div>`;
+  if(config.aberta===false)return erro("A loja está fechada para pedidos online agora 😕 Liga pra gente: (38) 99836-7059");
+  if(!nome||soDigitos(tel).length<10)return erro("Preencha nome e telefone com DDD pra gente te achar 😉");
+  if(!$("#ckMaior").checked)return erro("Precisa confirmar que é maior de 18 anos 🔞");
+  if(tipo==="entrega"&&!end)return erro("Preencha o endereço de entrega.");
+  const it=itensCarrinho();if(!it.length)return erro("Carrinho vazio ou produto esgotou. Atualiza a página 😉");
+  const sub=it.reduce((a,i)=>a+i.subtotal,0),total=sub+(tipo==="entrega"?(config.taxaEntrega||0):0);
+  if(config.pedidoMinimo>0&&sub<config.pedidoMinimo)return erro(`Pedido mínimo de ${fmtBRL(config.pedidoMinimo)}.`);
+  const numero=String(Date.now()).slice(-6);
+  const pedido={numero,clienteUid:user?user.uid:null,clienteNome:nome,telefone:tel,tipoEntrega:tipo,endereco:end,
+    pagamento:pag,observacao:obs,itens:it.map(i=>({produtoId:i.id,nome:i.nome,preco:i.preco,qtd:i.qtd})),
+    subtotal:sub,taxaEntrega:tipo==="entrega"?(config.taxaEntrega||0):0,total,status:"novo",estoqueBaixado:false,
+    criadoEm:DEMO?new Date():firebase.firestore.FieldValue.serverTimestamp()};
+  $("#btnEnviar").disabled=true;$("#btnEnviar").textContent="Enviando…";
+  try{if(DEMO){await new Promise(r=>setTimeout(r,500))}else await db.collection("pedidos").add(pedido);
+    if(user)await db.collection("clientes").doc(user.uid).set({nome,telefone:tel,endereco:tipo==="entrega"?end:(perfil?.endereco||"")},{merge:true}).catch(()=>{});
+    carrinho={};localStorage.removeItem("ap_carrinho");renderGrid();
+    $("#sheet").innerHTML=`<div class="ok-box"><div class="big">🎉</div><h2>Pedido #${numero} recebido!</h2>
+      <p class="muted">Total <strong style="color:var(--gold2)">${fmtBRL(total)}</strong> · ${pag}<br>
+      ${tipo==="entrega"?"Já já sai pra entrega 🛵":"Pode passar pra retirar 🏪"}<br>
+      Qualquer dúvida: <a href="tel:+5538998367059">(38) 99836-7059</a></p>
+      <button class="btn" style="margin-top:18px" onclick="fecharSheet()">Beleza! 🍻</button></div>`;
+  }catch(e){$("#btnEnviar").disabled=false;$("#btnEnviar").textContent="Confirmar pedido ✅";
+    erro("Não consegui enviar agora 😕 Liga pra loja: (38) 99836-7059")}};
+
+/* ---------- dados ---------- */
+function demoData(){produtos=CATALOGO_SEED.map((p,i)=>({id:"demo"+i,...p,preco:[8.5,7.5,5,5,4.5,119.9,79.9,189.9,149.9,39.9,34.9,12.9,7.9][i],estoque:24}));
+  aviso("🧪 <strong>Modo demonstração</strong> — preços fictícios só pra visualização.");renderChips();renderGrid()}
+async function init(){
+  if(DEMO)return demoData();
+  try{firebase.initializeApp(FIREBASE_CONFIG);db=firebase.firestore();auth=firebase.auth();
+    auth.onAuthStateChanged(async u=>{user=u;
+      $("#btnLogin").textContent=u?`👤 ${u.displayName||"Minha conta"}`:"👤 Entrar";
+      $("#btnMeusPedidos").style.display=u?"inline-block":"none";
+      if(u){try{const d=await db.collection("clientes").doc(u.uid).get();perfil=d.exists?d.data():null}catch(e){perfil=null}}else perfil=null});
+    db.collection("config").doc("loja").onSnapshot(c=>{if(c.exists){config={...config,...c.data()};
+      if(config.aberta===false)aviso("🔒 A loja está <strong>fechada para pedidos online</strong> agora. Pra falar com a gente: <a href='tel:+5538998367059'>(38) 99836-7059</a>");renderCartbar()}},()=>{});
+    db.collection("produtos").where("ativo","==",true).onSnapshot(snap=>{
+      produtos=snap.docs.map(d=>({id:d.id,...d.data()}));
+      if(!produtos.length){produtos=CATALOGO_SEED.map((p,i)=>({id:"seed"+i,...p}));
+        aviso("🍾 Catálogo em montagem! Os preços aparecem aqui assim que a loja cadastrar. Pra pedir agora, liga: <a href='tel:+5538998367059'>(38) 99836-7059</a>")}
+      else aviso("");
+      renderChips();renderGrid();
+    },err=>{produtos=CATALOGO_SEED.map((p,i)=>({id:"seed"+i,...p}));renderChips();renderGrid();
+      aviso("⚠️ Loja online em configuração. Pra pedir agora, liga: <a href='tel:+5538998367059'>(38) 99836-7059</a>")});
+  }catch(e){demoData()}}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")fecharSheet()});
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+init();
+</script>
+</body>
+</html>

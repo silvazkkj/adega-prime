@@ -14,7 +14,6 @@
 .ok-card{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.4);border-radius:var(--radius);padding:14px 16px;margin:12px 0}
 .b-baixo{background:rgba(245,179,1,.2);color:var(--gold2)}
 .b-esgotado,.b-vencido{background:rgba(239,68,68,.2);color:#fca5a5}
-.b-aberto{background:rgba(245,179,1,.18);color:var(--gold2)}
 .b-pago{background:rgba(34,197,94,.18);color:#86efac}
 .b-entrada{background:rgba(34,197,94,.18);color:#86efac}
 .b-saida{background:rgba(239,68,68,.18);color:#fca5a5}
@@ -63,7 +62,6 @@
     <a class="item-nav" data-aba="relatorios" onclick="aba('relatorios')">📊 Relatórios</a>
     <a class="item-nav" data-aba="produtos" onclick="aba('produtos')">🍺 Produtos e estoque <span id="badgeEstoque" class="badge b-baixo" style="display:none"></span></a>
     <a class="item-nav" data-aba="caixa" onclick="aba('caixa')">💰 Caixa</a>
-    <a class="item-nav" data-aba="fiado" onclick="aba('fiado')">📒 Fiado <span id="badgeFiado" class="badge b-vencido" style="display:none"></span></a>
     <a class="item-nav" data-aba="fornecedores" onclick="aba('fornecedores')">🚚 Fornecedores</a>
     <a class="item-nav" data-aba="config" onclick="aba('config')">⚙️ Configurações</a>
     <a class="item-nav" onclick="sair()">🚪 Sair</a>
@@ -74,7 +72,6 @@
       <button class="chip" data-aba="relatorios" onclick="aba('relatorios')">📊 Relatórios</button>
       <button class="chip" data-aba="produtos" onclick="aba('produtos')">🍺 Produtos</button>
       <button class="chip" data-aba="caixa" onclick="aba('caixa')">💰 Caixa</button>
-      <button class="chip" data-aba="fiado" onclick="aba('fiado')">📒 Fiado</button>
       <button class="chip" data-aba="fornecedores" onclick="aba('fornecedores')">🚚 Fornecedores</button>
       <button class="chip" data-aba="config" onclick="aba('config')">⚙️ Config</button>
       <button class="chip" onclick="sair()">🚪 Sair</button>
@@ -88,7 +85,6 @@
         <div class="stat"><div class="small muted">Pedidos hoje</div><div class="v" id="stPedidos">–</div></div>
         <div class="stat"><div class="small muted">Vendido hoje</div><div class="v" id="stTotal">–</div></div>
         <div class="stat"><div class="small muted">Aguardando</div><div class="v" id="stNovos">–</div></div>
-        <div class="stat"><div class="small muted">Fiado em aberto</div><div class="v" id="stFiado">–</div></div>
       </div>
       <div class="chips" id="filtroStatus"></div>
       <div id="listaPedidos"><p class="muted">Carregando pedidos…</p></div>
@@ -149,18 +145,6 @@
         <tbody></tbody></table></div>
     </section>
 
-    <section id="aba-fiado" class="hidden">
-      <h1 style="font-size:28px">📒 Fiado</h1>
-      <div class="stats">
-        <div class="stat"><div class="small muted">Em aberto</div><div class="v" id="fiAberto">–</div><div class="small muted" id="fiAbertoQtd"></div></div>
-        <div class="stat"><div class="small muted">Vencido</div><div class="v" id="fiVencido">–</div></div>
-        <div class="stat"><div class="small muted">Recebido (pagos)</div><div class="v" id="fiPago">–</div></div>
-      </div>
-      <div style="margin:16px 0"><button class="btn small" onclick="novoFiado()">➕ Novo fiado</button></div>
-      <div class="chips" id="filtroFiado"></div>
-      <div id="formFiado"></div>
-      <div id="listaFiado"></div>
-    </section>
 
     <section id="aba-fornecedores" class="hidden">
       <h1 style="font-size:28px">🚚 Fornecedores</h1>
@@ -196,13 +180,13 @@
 <script src="../shared/seed.js"></script>
 <script>
 const $=s=>document.querySelector(s);
-let db,auth,pedidos=[],produtos=[],caixa=[],fiados=[],fornecedores=[];
-let filtro="todos",filtroProd="todos",filtroFi="aberto",periodoRel="mes",editando=null,editandoGenerico=null;
+let db,auth,pedidos=[],produtos=[],caixa=[],fornecedores=[];
+let filtro="todos",filtroProd="todos",periodoRel="mes",editando=null,editandoGenerico=null;
 let configLoja={limiteEstoqueBaixo:5};
 let regrasPendentes=new Set();
 function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2400)}
 function aviso(h,err){$("#aviso").innerHTML=h?`<div class="banner ${err?"err":""}">${h}</div>`:""}
-const ABAS=["pedidos","relatorios","produtos","caixa","fiado","fornecedores","config"];
+const ABAS=["pedidos","relatorios","produtos","caixa","fornecedores","config"];
 window.aba=a=>{ABAS.forEach(x=>$("#aba-"+x).classList.toggle("hidden",x!==a));
   document.querySelectorAll("[data-aba]").forEach(el=>el.classList.toggle("on",el.dataset.aba===a))};
 
@@ -231,7 +215,7 @@ window.resetSenha=async()=>{const em=$("#lgEmail").value.trim();if(!em)return to
   try{await auth.sendPasswordResetEmail(em);toast("Link enviado pro seu e-mail 📧")}catch(e){toast("Não consegui enviar 😕")}};
 window.sair=async()=>{await auth.signOut();location.reload()};
 
-/* avisos gerais: estoque baixo, validade, fiado vencido, regras pendentes */
+/* avisos gerais: estoque baixo, validade, regras pendentes */
 function limiteBaixo(p){const v=p.estoqueMinimo;return (v===null||v===undefined||v==="")?(configLoja.limiteEstoqueBaixo??5):Number(v)}
 function estaBaixo(p){return p.ativo!==false&&(p.estoque||0)>0&&(p.estoque||0)<=limiteBaixo(p)}
 function estaEsgotado(p){return p.ativo!==false&&!(p.estoque>0)}
@@ -240,20 +224,15 @@ function validadeInfo(p){const d=diasAte(p.validade);if(d===null)return null;
   if(d===0)return{classe:"b-vencido",texto:"⛔ vence hoje"};
   if(d<=30)return{classe:"b-baixo",texto:`⏰ vence em ${d}d`};
   return{classe:"b-pago",texto:dataISOparaBR(p.validade)}}
-function fiadoVencido(f){return f.status==="aberto"&&f.vencimento&&diasAte(f.vencimento)<0}
 function renderAvisos(){
   const baixos=produtos.filter(estaBaixo),esgotados=produtos.filter(estaEsgotado);
   const valRuim=produtos.filter(p=>{const d=diasAte(p.validade);return p.ativo!==false&&d!==null&&d<=30});
-  const fiVenc=fiados.filter(fiadoVencido);
   const bE=$("#badgeEstoque");const nE=baixos.length+esgotados.length+valRuim.length;
   bE.style.display=nE?"inline-block":"none";bE.textContent=nE;
-  const bF=$("#badgeFiado");bF.style.display=fiVenc.length?"inline-block":"none";bF.textContent=fiVenc.length;
-  $("#stFiado").textContent=fmtBRL(soma(fiados.filter(f=>f.status==="aberto"),f=>f.valor));
   let h="";
   if(regrasPendentes.size)h+=`<div class="warn-card">⚠️ <strong>Falta publicar as regras novas do Firestore</strong> pra liberar: ${[...regrasPendentes].join(", ")}. O arquivo <strong>firestore.rules</strong> atualizado já está pronto — é colar no Firebase Console → Firestore → Regras → Publicar. O resto do painel funciona normal.</div>`;
   if(esgotados.length||baixos.length)h+=`<div class="warn-card">📦 <strong>Estoque:</strong> ${esgotados.length?`<strong>${esgotados.length} esgotado(s)</strong> (${esgotados.slice(0,4).map(p=>esc(p.nome)).join(", ")}${esgotados.length>4?"…":""})`:""}${esgotados.length&&baixos.length?" · ":""}${baixos.length?`<strong>${baixos.length} acabando</strong> (${baixos.slice(0,4).map(p=>esc(p.nome)+" ("+(p.estoque||0)+")").join(", ")}${baixos.length>4?"…":""})`:""} — <a href="#" onclick="aba('produtos');filtroProd='estoque';renderProdutos();return false">ver produtos</a></div>`;
   if(valRuim.length)h+=`<div class="alert-card">⏰ <strong>Validade:</strong> ${valRuim.slice(0,5).map(p=>esc(p.nome)+" ("+(validadeInfo(p)?.texto||"")+")").join(" · ")}${valRuim.length>5?"…":""} — <a href="#" onclick="aba('produtos');filtroProd='validade';renderProdutos();return false">ver</a></div>`;
-  if(fiVenc.length)h+=`<div class="alert-card">📒 <strong>Fiado vencido:</strong> ${fiVenc.length} conta(s), ${fmtBRL(soma(fiVenc,f=>f.valor))} — <a href="#" onclick="aba('fiado');return false">cobrar</a></div>`;
   $("#avisosGerais").innerHTML=h;
 }
 
@@ -477,8 +456,8 @@ window.semear=async()=>{const existentes=new Set(produtos.map(p=>p.nome.toLowerC
     toast(`Importei ${faltam.length} produtos! Agora coloca os preços 💰`)}
   catch(e){aviso("Sem permissão pra importar (ver README de configuração).",true)}};
 
-/* coleções só-admin: caixa, fiados, fornecedores (regras novas no firestore.rules) */
-const COLECOES={caixa:{lista:()=>caixa,rotulo:"Caixa"},fiados:{lista:()=>fiados,rotulo:"Fiado"},fornecedores:{lista:()=>fornecedores,rotulo:"Fornecedores"}};
+/* coleções só-admin: caixa, fornecedores (regras novas no firestore.rules) */
+const COLECOES={caixa:{lista:()=>caixa,rotulo:"Caixa"},fornecedores:{lista:()=>fornecedores,rotulo:"Fornecedores"}};
 async function salvarGenerico(colecao,dados,render){
   if(DEMO){const lista=COLECOES[colecao].lista();
     if(editandoGenerico)Object.assign(lista.find(x=>x.id===editandoGenerico),dados);
@@ -540,63 +519,6 @@ window.salvarLancamento=async()=>{const valor=parseFloat($("#cxValor").value)||0
     categoria:$("#cxCat").value,forma:$("#cxForma").value,data:$("#cxData").value||hojeISO()},renderCaixa);
   $("#formCaixa").innerHTML="";renderCaixa()};
 
-/* fiado */
-function renderFiado(){
-  const abertos=fiados.filter(f=>f.status==="aberto");
-  $("#fiAberto").textContent=fmtBRL(soma(abertos,f=>f.valor));
-  $("#fiAbertoQtd").textContent=abertos.length+" conta(s)";
-  $("#fiVencido").textContent=fmtBRL(soma(fiados.filter(fiadoVencido),f=>f.valor));
-  $("#fiPago").textContent=fmtBRL(soma(fiados.filter(f=>f.status==="pago"),f=>f.valor));
-  $("#filtroFiado").innerHTML=[["aberto","Em aberto"],["vencido","Vencidos"],["pago","Pagos"],["todos","Todos"]]
-    .map(([k,rot])=>`<button class="chip ${filtroFi===k?"on":""}" onclick="filtroFi='${k}';renderFiado()">${rot}</button>`).join("");
-  let lista=[...fiados];
-  if(filtroFi==="aberto")lista=lista.filter(f=>f.status==="aberto");
-  if(filtroFi==="vencido")lista=lista.filter(fiadoVencido);
-  if(filtroFi==="pago")lista=lista.filter(f=>f.status==="pago");
-  lista.sort((a,b)=>String(a.vencimento||"9999").localeCompare(String(b.vencimento||"9999")));
-  $("#listaFiado").innerHTML=lista.length?lista.map(f=>{const venc=fiadoVencido(f);return `<div class="pedido-card">
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-      <strong style="font-size:17px">${esc(f.clienteNome)}</strong>
-      <span class="badge ${f.status==="pago"?"b-pago":venc?"b-vencido":"b-aberto"}">${f.status==="pago"?"pago":venc?"vencido":"em aberto"}</span>
-      <strong style="margin-left:auto;color:var(--gold2);font-size:18px">${fmtBRL(f.valor)}</strong></div>
-    <div class="small" style="margin-top:6px">${esc(f.descricao||"")}
-      ${f.vencimento?` · vence ${dataISOparaBR(f.vencimento)}`:""}
-      ${f.status==="pago"&&f.pagoEm?` · pago em ${dataISOparaBR(f.pagoEm)}`:""}
-      ${f.telefone?` · <a target="_blank" rel="noopener" href="https://wa.me/55${soDigitos(f.telefone)}?text=${encodeURIComponent("Oi, "+f.clienteNome+"! Aqui é da Adega Prime 🍾 Passando pra lembrar da continha de "+fmtBRL(f.valor)+(f.vencimento?" que vence "+dataISOparaBR(f.vencimento):"")+". Quando puder passar aqui ou mandar no Pix, agradeço!")}">💬 Cobrar no WhatsApp</a>`:""}</div>
-    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-      ${f.status==="aberto"?`<button class="btn small" onclick="baixarFiado('${f.id}')">✅ Recebi / dar baixa</button>`:`<button class="btn ghost small" onclick="reabrirFiado('${f.id}')">↩️ Reabrir</button>`}
-      <button class="btn ghost small" onclick="editarFiado('${f.id}')">✏️ Editar</button>
-      <button class="btn danger small" onclick="excluirGenerico('fiados','${f.id}',renderFiado,'esse fiado')">🗑️</button>
-    </div></div>`}).join("")
-  :`<p class="muted">Nenhum fiado aqui. ${filtroFi==="aberto"?"Tudo recebido, boa! 🎉":""}</p>`;
-  renderAvisos()}
-function formFiado(f={}){editandoGenerico=f.id||null;$("#formFiado").innerHTML=`
-  <div class="form-box"><h3>${editandoGenerico?"✏️ Editar fiado":"➕ Novo fiado"}</h3>
-  <div class="grid2"><div><label>Nome do cliente</label><input id="fiNome" value="${esc(f.clienteNome||"")}"></div>
-  <div><label>Telefone / WhatsApp</label><input id="fiTel" inputmode="tel" value="${esc(f.telefone||"")}" placeholder="(38) 9 9999-9999"></div></div>
-  <div class="grid2"><div><label>Valor (R$)</label><input id="fiValor" type="number" step="0.01" min="0" value="${f.valor||""}"></div>
-  <div><label>Vencimento</label><input id="fiVenc" type="date" value="${esc(f.vencimento||"")}"></div></div>
-  <label>O que levou</label><input id="fiDesc" value="${esc(f.descricao||"")}" placeholder="Ex.: 2 long necks + gelo">
-  <div style="display:flex;gap:8px;margin-top:16px"><button class="btn small" onclick="salvarFiado()">Salvar</button>
-  <button class="btn ghost small" onclick="document.getElementById('formFiado').innerHTML=''">Cancelar</button></div></div>`;
-  $("#fiNome").focus()}
-window.novoFiado=()=>formFiado();
-window.editarFiado=id=>formFiado(fiados.find(f=>f.id===id));
-window.salvarFiado=async()=>{const nome=$("#fiNome").value.trim(),valor=parseFloat($("#fiValor").value)||0;
-  if(!nome||!(valor>0))return toast("Preenche nome e valor 😉");
-  const atual=editandoGenerico?fiados.find(f=>f.id===editandoGenerico):null;
-  await salvarGenerico("fiados",{clienteNome:nome,telefone:$("#fiTel").value.trim(),valor,
-    vencimento:$("#fiVenc").value||"",descricao:$("#fiDesc").value.trim(),
-    status:atual?atual.status:"aberto",pagoEm:atual?(atual.pagoEm||null):null},renderFiado);
-  $("#formFiado").innerHTML="";renderFiado()};
-window.baixarFiado=async id=>{editandoGenerico=id;
-  const f=fiados.find(x=>x.id===id);if(!f)return;
-  await salvarGenerico("fiados",{...f,status:"pago",pagoEm:hojeISO()},renderFiado);
-  toast("Fiado recebido ✅");renderFiado()};
-window.reabrirFiado=async id=>{editandoGenerico=id;
-  const f=fiados.find(x=>x.id===id);if(!f)return;
-  await salvarGenerico("fiados",{...f,status:"aberto",pagoEm:null},renderFiado);renderFiado()};
-
 /* fornecedores */
 function renderFornecedores(){
   $("#listaFornecedores").innerHTML=fornecedores.length?fornecedores.map(f=>{
@@ -654,7 +576,7 @@ function beep(forcar){if(!forcar&&!somLigado())return;
     o.start(ctx.currentTime+i*.22);o.stop(ctx.currentTime+i*.22+.21)})}catch(e){}}
 window.beep=beep;
 
-function renderTudo(){renderPedidos();renderRelatorios();renderProdutos();renderCaixa();renderFiado();renderFornecedores()}
+function renderTudo(){renderPedidos();renderRelatorios();renderProdutos();renderCaixa();renderFornecedores()}
 
 /* demo (dados fictícios, nada salvo) */
 function demo(){ $("#telaLogin").style.display="none";$("#painel").style.display="flex";
@@ -676,10 +598,6 @@ function demo(){ $("#telaLogin").style.display="none";$("#painel").style.display
     {id:"c1",tipo:"saida",descricao:"Compra de cerveja (demo)",categoria:"Mercadoria",forma:"Pix",valor:450,data:emDias(-1)},
     {id:"c2",tipo:"saida",descricao:"Sangria do caixa (demo)",categoria:"Sangria",forma:"Dinheiro",valor:200,data:hojeISO()},
     {id:"c3",tipo:"entrada",descricao:"Troco inicial (demo)",categoria:"Troco",forma:"Dinheiro",valor:100,data:emDias(-3)}];
-  fiados=[
-    {id:"f1",clienteNome:"Zé do Bairro (demo)",telefone:"(38) 9 6666-4444",valor:34,descricao:"4 long necks",vencimento:emDias(-3),status:"aberto",pagoEm:null},
-    {id:"f2",clienteNome:"Maria Silva (demo)",telefone:"(38) 9 9999-1111",valor:17,descricao:"2 long necks",vencimento:emDias(5),status:"aberto",pagoEm:null},
-    {id:"f3",clienteNome:"Carlos Souza (demo)",telefone:"(38) 9 8888-2222",valor:25,descricao:"Gelo + refrigerante",vencimento:emDias(-10),status:"pago",pagoEm:emDias(-1)}];
   fornecedores=[
     {id:"fo1",nome:"Distribuidora Exemplo (demo)",contato:"Vendedor demo",telefone:"(38) 9 5555-0000",produtos:"Cervejas e gelo",observacao:"Entrega terça e sexta (demo)"}];
   $("#cfgSom").checked=somLigado();
@@ -709,7 +627,6 @@ function init(){if(DEMO)return demo();
       produtos=s.docs.map(d=>({id:d.id,...d.data()}));renderProdutos();renderFornecedores()},
       e=>aviso("⚠️ Sem acesso aos produtos (ver README de configuração).",true));
     ouvirColecao("caixa","Caixa",lista=>{caixa=lista;renderCaixa()});
-    ouvirColecao("fiados","Fiado",lista=>{fiados=lista;renderFiado();renderPedidos()});
     ouvirColecao("fornecedores","Fornecedores",lista=>{fornecedores=lista;renderFornecedores();renderProdutos()});
     db.collection("config").doc("loja").get().then(d=>{if(d.exists){const c=d.data();
       $("#cfgTaxa").value=c.taxaEntrega||0;$("#cfgMinimo").value=c.pedidoMinimo||0;
